@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
+import { Author } from './models/Author.js';
 import {
   getAllBooks,
   getBookById,
@@ -249,6 +250,9 @@ async function start() {
     // Fail fast (after 5 s) instead of the default 30 s when MongoDB is down
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
     console.log('Connected to MongoDB');
+
+    // Builds the indexes (e.g. the unique name) before any request arrives
+    await Author.init();
   } catch (error) {
     console.error('Could not connect to MongoDB:', error.message);
     console.error('Is the database running? Try `docker compose up -d`.');
