@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import mongoose from 'mongoose';
 import {
   getAllBooks,
   getBookById,
@@ -12,6 +13,8 @@ import { parseId, parseListQuery, validateBook } from './validate.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+const MONGODB_URI =
+  process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/readinglist';
 
 const app = express();
 
@@ -239,10 +242,26 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong' });
 });
 
-app.listen(PORT, (error) => {
-  if (error) {
-    console.error('Could not start server:', error.message);
+// Connects to MongoDB first and only then starts listening,
+// so no request can arrive before the database is ready.
+async function start() {
+  try {
+    // Fail fast (after 5 s) instead of the default 30 s when MongoDB is down
+    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+    console.log('Connected to MongoDB');
+  } catch (error) {
+    console.error('Could not connect to MongoDB:', error.message);
+    console.error('Is the database running? Try `docker compose up -d`.');
     process.exit(1);
   }
-  console.log(`Server listening on http://localhost:${PORT}`);
-});
+
+  app.listen(PORT, (error) => {
+    if (error) {
+      console.error('Could not start server:', error.message);
+      process.exit(1);
+    }
+    console.log(`Server listening on http://localhost:${PORT}`);
+  });
+}
+
+start();
