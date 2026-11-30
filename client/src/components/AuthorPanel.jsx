@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ErrorDetails from './ErrorDetails.jsx';
 
 const EMPTY_FORM = { name: '', born: '' };
 
@@ -66,18 +67,7 @@ function AuthorPanel({ authors, onAdd, onDelete }) {
         </button>
       </form>
 
-      {error && (
-        <div className="form-error" role="alert">
-          <p>{error.message}</p>
-          {error.details?.length > 0 && (
-            <ul>
-              {error.details.map((detail) => (
-                <li key={detail}>{detail}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <ErrorDetails error={error} />
 
       <ul className="author-list">
         {authors.map((author) => (

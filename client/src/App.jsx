@@ -10,12 +10,26 @@ import {
 } from './api/books.js';
 import { addAuthor, deleteAuthor, getAuthors } from './api/authors.js';
 import AuthorPanel from './components/AuthorPanel.jsx';
+import ErrorDetails from './components/ErrorDetails.jsx';
+import Pager from './components/Pager.jsx';
 import BookEditor from './components/BookEditor.jsx';
 import FilterStrip from './components/FilterStrip.jsx';
 import ShelfStats from './components/ShelfStats.jsx';
 import ShelfTable from './components/ShelfTable.jsx';
 
-const START_FILTERS = { q: '', genre: '', read: '', author: '', sort: '', order: 'asc' };
+// Small pages so the page controls are easy to try with the seed data
+const PAGE_SIZE = 5;
+
+const START_FILTERS = {
+  q: '',
+  genre: '',
+  read: '',
+  author: '',
+  sort: '',
+  order: 'asc',
+  page: 1,
+  limit: PAGE_SIZE,
+};
 
 function App() {
   const [filters, setFilters] = useState(START_FILTERS);
@@ -25,7 +39,7 @@ function App() {
   const [listError, setListError] = useState('');
   const [listVersion, setListVersion] = useState(0);
   const [editingBook, setEditingBook] = useState(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(null);
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState('');
   const [statsVersion, setStatsVersion] = useState(0);
@@ -42,6 +56,15 @@ function App() {
       setListStatus('loading');
       try {
         const data = await getBooks(filters, controller.signal);
+
+        // The page is past the end (e.g. its last book was deleted elsewhere):
+        // go to the last page that still has books instead of showing nothing.
+        const lastPage = Math.max(1, Math.ceil(data.total / filters.limit));
+        if (filters.page > lastPage) {
+          setFilters((previous) => ({ ...previous, page: lastPage }));
+          return;
+        }
+
         setBooks(data.books);
         setTotal(data.total);
         setListStatus('ready');
@@ -98,8 +121,13 @@ function App() {
     return () => controller.abort();
   }, [authorsVersion]);
 
+  // A new filter or sort starts again at page 1
   const changeFilter = (name, value) => {
-    setFilters((previous) => ({ ...previous, [name]: value }));
+    setFilters((previous) => ({ ...previous, [name]: value, page: 1 }));
+  };
+
+  const changePage = (page) => {
+    setFilters((previous) => ({ ...previous, page }));
   };
 
   const reloadList = () => setListVersion((version) => version + 1);
@@ -113,11 +141,11 @@ function App() {
 
   // Fetch the latest copy of the book from the server before editing it.
   const startEditing = async (id) => {
-    setNotice('');
+    setNotice(null);
     try {
       setEditingBook(await getBook(id));
     } catch (err) {
-      setNotice(err.message);
+      setNotice(err);
     }
   };
 
@@ -137,13 +165,13 @@ function App() {
 
   // Toggle read / set rating (PATCH sends only the changed fields).
   const patchBook = async (id, changes) => {
-    setNotice('');
+    setNotice(null);
     try {
       const saved = await updateBook(id, changes);
       setBooks((previous) => previous.map((book) => (book.id === saved.id ? saved : book)));
       afterChange();
     } catch (err) {
-      setNotice(err.message);
+      setNotice(err);
     }
   };
 
@@ -162,16 +190,21 @@ function App() {
   };
 
   const removeBook = async (id) => {
-    setNotice('');
+    setNotice(null);
+    // Deleting the only book on a page after the first: go back one page
+    const wasLastOnPage = books.length === 1 && filters.page > 1;
     try {
       await deleteBook(id);
       setBooks((previous) => previous.filter((book) => book.id !== id));
       if (editingBook?.id === id) {
         setEditingBook(null);
       }
+      if (wasLastOnPage) {
+        changePage(filters.page - 1); // the new page is loaded by the effect
+      }
       afterChange();
     } catch (err) {
-      setNotice(err.message);
+      setNotice(err);
     }
   };
 
@@ -202,12 +235,12 @@ function App() {
       )}
 
       {notice && (
-        <p className="notice" role="alert">
-          {notice}
-          <button type="button" className="notice-close" onClick={() => setNotice('')}>
+        <div className="notice">
+          <ErrorDetails error={notice} />
+          <button type="button" className="notice-close" onClick={() => setNotice(null)}>
             ×
           </button>
-        </p>
+        </div>
       )}
 
       <FilterStrip
@@ -226,6 +259,13 @@ function App() {
         onEdit={startEditing}
         onPatch={patchBook}
         onDelete={removeBook}
+      />
+
+      <Pager
+        page={filters.page}
+        pageSize={filters.limit}
+        total={total}
+        onChange={changePage}
       />
     </main>
   );

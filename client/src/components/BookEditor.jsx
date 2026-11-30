@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { GENRES } from '../api/books.js';
+import ErrorDetails from './ErrorDetails.jsx';
 
 const EMPTY_FORM = {
   title: '',
@@ -33,7 +34,7 @@ function toFormValues(book) {
 function BookEditor({ book, authors, onSave, onCancel }) {
   const [values, setValues] = useState(() => toFormValues(book));
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
 
   const isEditing = Boolean(book);
 
@@ -49,7 +50,7 @@ function BookEditor({ book, authors, onSave, onCancel }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    setError('');
+    setError(null);
 
     const payload = {
       title: values.title,
@@ -73,7 +74,7 @@ function BookEditor({ book, authors, onSave, onCancel }) {
       }
     } catch (err) {
       // Show exactly what the server said (duplicate, invalid year, …).
-      setError(err.message);
+      setError(err); // message plus the details of a 400
     } finally {
       setSaving(false);
     }
@@ -152,11 +153,7 @@ function BookEditor({ book, authors, onSave, onCancel }) {
         </label>
       </div>
 
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorDetails error={error} />
 
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={saving}>
