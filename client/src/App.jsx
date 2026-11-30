@@ -8,7 +8,8 @@ import {
   replaceBook,
   updateBook,
 } from './api/books.js';
-import { getAuthors } from './api/authors.js';
+import { addAuthor, deleteAuthor, getAuthors } from './api/authors.js';
+import AuthorPanel from './components/AuthorPanel.jsx';
 import BookEditor from './components/BookEditor.jsx';
 import FilterStrip from './components/FilterStrip.jsx';
 import ShelfStats from './components/ShelfStats.jsx';
@@ -30,6 +31,7 @@ function App() {
   const [statsVersion, setStatsVersion] = useState(0);
   const [authors, setAuthors] = useState([]);
   const [authorsError, setAuthorsError] = useState('');
+  const [authorsVersion, setAuthorsVersion] = useState(0);
 
   // Ask the server for a new list whenever a filter changes.
   useEffect(() => {
@@ -78,7 +80,7 @@ function App() {
     return () => controller.abort();
   }, [statsVersion]);
 
-  // Authors for the select boxes, loaded once when the page opens.
+  // Authors for the select boxes; loaded again after an author is added or deleted.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -94,7 +96,7 @@ function App() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [authorsVersion]);
 
   const changeFilter = (name, value) => {
     setFilters((previous) => ({ ...previous, [name]: value }));
@@ -145,6 +147,20 @@ function App() {
     }
   };
 
+  // Author changes: the list is reloaded only after the server confirms.
+  // Errors (409 duplicate, 409 author still has books) go back to the panel.
+  const saveAuthor = async (author) => {
+    await addAuthor(author);
+    setAuthorsVersion((version) => version + 1);
+  };
+
+  const removeAuthor = async (id) => {
+    await deleteAuthor(id);
+    setAuthorsVersion((version) => version + 1);
+    // Do not keep filtering by an author that no longer exists
+    setFilters((previous) => (previous.author === id ? { ...previous, author: '' } : previous));
+  };
+
   const removeBook = async (id) => {
     setNotice('');
     try {
@@ -176,6 +192,8 @@ function App() {
         />
         <ShelfStats stats={stats} error={statsError} />
       </div>
+
+      <AuthorPanel authors={authors} onAdd={saveAuthor} onDelete={removeAuthor} />
 
       {authorsError && (
         <p className="notice" role="alert">
