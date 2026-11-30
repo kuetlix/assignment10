@@ -538,3 +538,84 @@ The authors collection has its own unique index (`db.authors.getIndexes()`):
   { v: 2, key: { name: 1 }, name: 'name_1', unique: true }
 ]
 ```
+
+## Reasoning Questions
+
+### 1. Persistence
+
+After seeding 9 books I restarted only the server, and all 9 books were still there, because the data lives in MongoDB and not in server memory any more. After `docker compose down` and `docker compose up -d` the 9 books were still there too: `down` removes the container, but the data is in the named volume `mongo-data`. After `docker compose down -v` and `docker compose up -d`, `/api/stats` returned `total: 0` and `/api/authors` returned `[]`, because `-v` also deletes the volume. The part of `compose.yaml` that explains this is `volumes: - mongo-data:/data/db` together with the `volumes: mongo-data:` section at the bottom.
+
+### 2. `unique`
+
+When I created "Children of Dune" twice (the second time as "children of DUNE"), Mongoose gave me a **`MongoServerError` with code `11000`** (duplicate key). `unique` is not a validator: it only tells Mongoose to build a unique index, and the check is done by MongoDB itself when the document is written, so it is not a `ValidationError` and it happens after validation. My `handleDbError` helper in `server/errors.js` checks `error.code === 11000` and answers `409` with a clear message.
+
+### 3. Update validators
+
+In a scratch script I called `findByIdAndUpdate(dune._id, { year: 3000 })` with no options and the book was saved with year 3000, so no validator ran at all. With `runValidators: true` I got a `ValidationError: year must be between 1000 and 2026`. I also saw that even with `runValidators: true`, my `rating` rule failed for a valid case, because in an update validator `this` is the query, not the document, so it cannot read `this.read`. With find → change → `save()` the whole document is validated with all its values, which is why this assignment uses it for `PATCH` and `PUT`.
+
+### 4. Not found vs invalid
+
+A malformed id like `123` is not an ObjectId at all, so Mongoose cannot even build a query: it throws a `CastError`. A well-formed id like `6b0c7fa67e45e49aaa7bd7a3` is a valid ObjectId, so the query runs normally and simply returns `null` because no document has it. My API checks the id first with `mongoose.isObjectIdOrHexString` and answers `400 { "error": "Invalid id" }` for a malformed one, and `404` (e.g. `Book not found`) when the query returns `null`.
+
+### 5. Embedding vs referencing
+
+Tags are small strings that belong only to one book and are always shown with it, so they are embedded and come in the same query. An author is its own thing with its own data (`name`, `born`), is shared by many books and can be edited, so it is referenced: changing an author's name changes it for all their books at once. If tags got their own data (for example a description or a colour that could be edited in one place), I would make them a separate collection and reference them. If every book could only ever have its own author and authors were never listed or edited, I could embed the author.
+
+### 6. Integrity and `populate`
+
+I temporarily disabled my check and deleted Carl Sagan, who has books (the server answered `204`); when I then requested "Cosmos", the book came back with `"author": null`, but in `mongosh` it still had `author: ObjectId('...')` pointing to an author that does not exist any more. So MongoDB does not protect references, and my own `409` check is needed (I put it back afterwards). With the Mongoose debug option I saw that a list of ten books with `populate` sends only **two queries**: one `books.find` and one `authors.find` with `{ _id: { $in: [...] } }` for all the author ids, and then Mongoose puts the authors into the books in JavaScript.
+
+### 7. Secrets and configuration
+
+The connection string is in `server/.env` (not committed, it is in `.gitignore`), in `server/.env.example` (committed, but only the local default without a password) and as a default value in `server.js` and `seed.js` (also only the local default). A classmate, or a hosted database like Atlas, only changes `MONGODB_URI` in their own `server/.env`; the code reads `process.env.MONGODB_URI`, so no code has to be edited and a password never ends up in git.
+
+## Self-Study Notes
+
+### Case-insensitive unique title (collation)
+
+I read the MongoDB documentation about collations. A collation with `strength: 2` compares text without case (but with accents), so I added it to the unique index: `bookSchema.index({ title: 1, author: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } })`. I tested it by adding "children of DUNE" when "Children of Dune" already existed for the same author, and got `409` (evidence 10). I also use the same collation in the list query so that sorting by title ignores case.
+
+### Statistics with the aggregation pipeline
+
+I used two `$group` stages instead of loading every book into JavaScript: one group for the whole collection (`$sum` for the total, `$cond` for the read books, `$avg` for the rating, which skips `null` values) and one group per genre. They run at the same time with `Promise.all`. I chose this because the database does the counting and only a few numbers come back to the server, which stays fast even with many books.
+
+### `mongoose.isValidObjectId` vs `mongoose.isObjectIdOrHexString`
+
+I tested both with Mongoose 9.13.1:
+
+| Value | `isValidObjectId` | `isObjectIdOrHexString` |
+| --- | --- | --- |
+| 24-character hex string | true | true |
+| `"123"` | false | false |
+| 12-character string `"abcdefghijkl"` | false | false |
+| an `ObjectId` | true | true |
+| 12-byte `Buffer` | true | false |
+
+`isValidObjectId` accepts anything Mongoose could cast to an ObjectId, `isObjectIdOrHexString` only accepts an ObjectId or a 24-character hex string. I use the stricter one, because an id from a URL should be exactly a 24-character hex string. (Old blog posts say that `isValidObjectId` accepts any 12-character string; in my version this was not true any more.)
+
+### Logging the queries with the debug option
+
+`mongoose.set('debug', true)` (or a function) prints every query Mongoose sends. With it I saw that `populate` is not a join: it is a second query on the `authors` collection with `$in` (see question 6).
+
+### `lean()`
+
+`lean()` returns plain JavaScript objects instead of Mongoose documents. They are faster, but they have no `save()` and **no `toJSON` transform**, so with `lean()` the JSON had `_id` and `__v` instead of `id`. For this reason I do not use `lean()` in the routes.
+
+### Reading the MongoDB logs
+
+`docker compose logs mongo` (or `docker compose logs -f mongo` to follow) shows the logs of the container. They are JSON lines, e.g. `"msg":"Waiting for connections"` when MongoDB is ready and `"msg":"Connection accepted"` when my server connects.
+
+### Git tags
+
+At the start I had to tag the last commit of Assignment 9. A tag is a fixed name for one commit (it does not move like a branch). I used `git tag assignment9-final` and then `git push origin assignment9-final`, because a normal `git push` does not send tags. `git log assignment9-final..main --oneline` shows only the commits made after the tag, which are the ones counted for this assignment.
+
+## Challenges I Faced
+
+- **The tag at the start.** I first did not understand what a tag is and why it has to be pushed separately. I also learned it has to be created before the first new commit, otherwise the line between the two assignments is in the wrong place.
+- **MongoDB stopped overnight.** The next morning my test script failed with `ECONNREFUSED`. The container had stopped (`Exited (0)`), probably when Docker restarted. `docker compose up -d` fixed it and no data was lost thanks to the named volume.
+- **The repository was renamed.** I renamed the GitHub repository to `assignment10` and `git push` printed "This repository moved". I fixed it with `git remote set-url origin https://github.com/kuetlix/assignment10.git`.
+- **`.gitignore` without a last newline.** When I added `.DS_Store`, it was glued to the previous line and became `dist/.DS_Store`. I rewrote the file with one entry per line.
+- **`isValidObjectId`.** I first wrote a comment saying that it accepts any 12-character string, but my test showed this is not true in Mongoose 9, so I corrected the comment (see Self-Study).
+- **The rating rule with update validators.** The validator uses `this.read`, which only works on a document. This is one more reason why I used find → change → `save()` for `PATCH` and `PUT`.
+- **`compose.yaml` or `docker-compose.yaml`.** The assignment uses both names; I used `compose.yaml` as shown in the project structure. Docker Compose accepts both.
+- **Known limitation.** Author names are unique, but the comparison is case-sensitive, so "octavia e. butler" and "Octavia E. Butler" can both exist. Book titles are compared without case.
