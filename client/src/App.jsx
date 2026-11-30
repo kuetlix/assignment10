@@ -18,6 +18,7 @@ const START_FILTERS = { q: '', genre: '', read: '', sort: '', order: 'asc' };
 function App() {
   const [filters, setFilters] = useState(START_FILTERS);
   const [books, setBooks] = useState([]);
+  const [total, setTotal] = useState(0);
   const [listStatus, setListStatus] = useState('loading');
   const [listError, setListError] = useState('');
   const [listVersion, setListVersion] = useState(0);
@@ -36,7 +37,8 @@ function App() {
       setListStatus('loading');
       try {
         const data = await getBooks(filters, controller.signal);
-        setBooks(data);
+        setBooks(data.books);
+        setTotal(data.total);
         setListStatus('ready');
       } catch (err) {
         // The request was cancelled because newer filters arrived: ignore it.
@@ -103,8 +105,9 @@ function App() {
       setBooks((previous) => previous.map((book) => (book.id === saved.id ? saved : book)));
       setEditingBook(null);
     } else {
-      const created = await addBook(payload);
-      setBooks((previous) => [...previous, created]);
+      // The new book's place depends on sort and paging, so the list is
+      // simply requested again by afterChange() below.
+      await addBook(payload);
     }
     afterChange();
   };
@@ -169,6 +172,7 @@ function App() {
 
       <ShelfTable
         books={books}
+        total={total}
         status={listStatus}
         error={listError}
         onRetry={reloadList}

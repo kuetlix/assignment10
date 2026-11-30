@@ -1,7 +1,7 @@
 import ShelfRow from './ShelfRow.jsx';
 
 // Shows the list of books, or a loading / error / empty message instead.
-function ShelfTable({ books, status, error, onRetry, onEdit, onPatch, onDelete }) {
+function ShelfTable({ books, total, status, error, onRetry, onEdit, onPatch, onDelete }) {
   if (status === 'error') {
     return (
       <div className="state state-error" role="alert">
@@ -23,6 +23,9 @@ function ShelfTable({ books, status, error, onRetry, onEdit, onPatch, onDelete }
 
   return (
     <div className={status === 'loading' ? 'table-wrap is-refreshing' : 'table-wrap'}>
+      <p className="result-count">
+        {total} {total === 1 ? 'book' : 'books'} found
+      </p>
       <table className="shelf-table">
         <thead>
           <tr>

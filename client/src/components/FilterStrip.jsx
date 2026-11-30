@@ -12,7 +12,7 @@ function FilterStrip({ filters, onChange, onReset }) {
         <input
           type="search"
           name="q"
-          placeholder="Title or author…"
+          placeholder="Title…"
           value={filters.q}
           onChange={handle}
         />
@@ -44,7 +44,6 @@ function FilterStrip({ filters, onChange, onReset }) {
         <select name="sort" value={filters.sort} onChange={handle}>
           <option value="">Date added</option>
           <option value="title">Title</option>
-          <option value="author">Author</option>
           <option value="year">Year</option>
           <option value="rating">Rating</option>
         </select>

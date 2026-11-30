@@ -34,7 +34,7 @@ function ShelfRow({ book, onEdit, onPatch, onDelete }) {
   return (
     <tr className={busy ? 'is-busy' : undefined}>
       <td className="cell-title">{book.title}</td>
-      <td>{book.author}</td>
+      <td>{book.author?.name ?? 'Unknown author'}</td>
       <td>{book.year}</td>
       <td>
         <span className={`genre-tag genre-${book.genre}`}>{book.genre}</span>

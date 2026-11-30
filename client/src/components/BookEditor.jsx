@@ -9,7 +9,8 @@ function toFormValues(book) {
   }
   return {
     title: book.title,
-    author: book.author,
+    // The server sends the populated author; the form keeps only its id
+    author: book.author?.id ?? '',
     year: String(book.year),
     genre: book.genre,
     read: book.read,
