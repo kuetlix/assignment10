@@ -22,7 +22,13 @@ const MONGODB_URI =
 
 const app = express();
 
-app.use(cors({ origin: CLIENT_ORIGIN }));
+app.use(
+  cors({
+    origin: CLIENT_ORIGIN,
+    // Browsers hide most response headers from JavaScript unless listed here
+    exposedHeaders: ['X-Total-Count', 'Location'],
+  }),
+);
 app.use(express.json());
 
 app.use('/api/authors', authorsRouter);

@@ -6,6 +6,8 @@ export const booksRouter = express.Router();
 
 const SORT_FIELDS = ['title', 'year', 'rating', 'createdAt'];
 const ORDERS = ['asc', 'desc'];
+const MAX_LIMIT = 50;
+const DEFAULT_LIMIT = 10;
 
 // Same rules as the unique index: compare strings without case
 const CASE_INSENSITIVE = { locale: 'en', strength: 2 };
@@ -29,8 +31,17 @@ function parseListQuery(query) {
   }
   if (errors.length > 0) return { errors };
 
-  const { genre, read, author, tag, q, sort = 'createdAt', order = 'asc' } =
-    query;
+  const {
+    genre,
+    read,
+    author,
+    tag,
+    q,
+    sort = 'createdAt',
+    order = 'asc',
+    limit = String(DEFAULT_LIMIT),
+    page = '1',
+  } = query;
   const filter = {};
 
   if (genre !== undefined) {
@@ -66,16 +77,33 @@ function parseListQuery(query) {
     errors.push('order must be asc or desc');
   }
 
+  // Only plain whole numbers like "10" are accepted (not "1.5", "-2" or "abc")
+  const limitNumber = /^\d+$/.test(limit) ? Number(limit) : NaN;
+  if (!(limitNumber >= 1 && limitNumber <= MAX_LIMIT)) {
+    errors.push(`limit must be a whole number from 1 to ${MAX_LIMIT}`);
+  }
+  const pageNumber = /^\d+$/.test(page) ? Number(page) : NaN;
+  if (!(pageNumber >= 1)) {
+    errors.push('page must be a whole number from 1');
+  }
+
   if (errors.length > 0) return { errors };
 
   const direction = order === 'desc' ? -1 : 1;
   // _id breaks ties, so books with the same value keep a stable order
   const sortSpec = { [sort]: direction, _id: direction };
 
-  return { filter, sortSpec };
+  return {
+    filter,
+    sortSpec,
+    limit: limitNumber,
+    skip: (pageNumber - 1) * limitNumber,
+  };
 }
 
-// List books with filters, search and sort
+// List books with filters, search, sort and paging.
+// The body is the requested page; the X-Total-Count header holds how many
+// books match the same filter in total (before paging).
 booksRouter.get('/', async (req, res, next) => {
   const parsed = parseListQuery(req.query);
   if (parsed.errors) {
@@ -85,10 +113,18 @@ booksRouter.get('/', async (req, res, next) => {
   }
 
   try {
-    const books = await Book.find(parsed.filter)
-      .sort(parsed.sortSpec)
-      .collation(CASE_INSENSITIVE)
-      .populate('author', 'name');
+    // Both queries are sent at the same time instead of one after the other
+    const [books, total] = await Promise.all([
+      Book.find(parsed.filter)
+        .sort(parsed.sortSpec)
+        .collation(CASE_INSENSITIVE)
+        .skip(parsed.skip)
+        .limit(parsed.limit)
+        .populate('author', 'name'),
+      Book.countDocuments(parsed.filter).collation(CASE_INSENSITIVE),
+    ]);
+
+    res.set('X-Total-Count', String(total));
     res.json(books);
   } catch (error) {
     handleDbError(error, res, next);
