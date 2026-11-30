@@ -8,12 +8,13 @@ import {
   replaceBook,
   updateBook,
 } from './api/books.js';
+import { getAuthors } from './api/authors.js';
 import BookEditor from './components/BookEditor.jsx';
 import FilterStrip from './components/FilterStrip.jsx';
 import ShelfStats from './components/ShelfStats.jsx';
 import ShelfTable from './components/ShelfTable.jsx';
 
-const START_FILTERS = { q: '', genre: '', read: '', sort: '', order: 'asc' };
+const START_FILTERS = { q: '', genre: '', read: '', author: '', sort: '', order: 'asc' };
 
 function App() {
   const [filters, setFilters] = useState(START_FILTERS);
@@ -27,6 +28,8 @@ function App() {
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState('');
   const [statsVersion, setStatsVersion] = useState(0);
+  const [authors, setAuthors] = useState([]);
+  const [authorsError, setAuthorsError] = useState('');
 
   // Ask the server for a new list whenever a filter changes.
   useEffect(() => {
@@ -74,6 +77,24 @@ function App() {
 
     return () => controller.abort();
   }, [statsVersion]);
+
+  // Authors for the select boxes, loaded once when the page opens.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getAuthors(controller.signal)
+      .then((data) => {
+        setAuthors(data);
+        setAuthorsError('');
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          setAuthorsError(err.message);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
 
   const changeFilter = (name, value) => {
     setFilters((previous) => ({ ...previous, [name]: value }));
@@ -149,11 +170,18 @@ function App() {
         <BookEditor
           key={editingBook ? `edit-${editingBook.id}` : 'new'}
           book={editingBook}
+          authors={authors}
           onSave={saveBook}
           onCancel={() => setEditingBook(null)}
         />
         <ShelfStats stats={stats} error={statsError} />
       </div>
+
+      {authorsError && (
+        <p className="notice" role="alert">
+          Could not load authors: {authorsError}
+        </p>
+      )}
 
       {notice && (
         <p className="notice" role="alert">
@@ -166,6 +194,7 @@ function App() {
 
       <FilterStrip
         filters={filters}
+        authors={authors}
         onChange={changeFilter}
         onReset={() => setFilters(START_FILTERS)}
       />

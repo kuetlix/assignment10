@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { GENRES } from '../api/books.js';
 
-const EMPTY_FORM = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '' };
+const EMPTY_FORM = {
+  title: '',
+  author: '',
+  year: '',
+  genre: 'fiction',
+  read: false,
+  rating: '',
+  tags: [],
+};
 
 function toFormValues(book) {
   if (!book) {
@@ -15,12 +23,14 @@ function toFormValues(book) {
     genre: book.genre,
     read: book.read,
     rating: book.rating === null ? '' : String(book.rating),
+    // Kept as they are, so a PUT does not reset them to []
+    tags: book.tags ?? [],
   };
 }
 
 // One form for both jobs: adding a new book (POST) and editing one (PUT).
 // The parent gives it a new `key` per book, so the form starts fresh each time.
-function BookEditor({ book, onSave, onCancel }) {
+function BookEditor({ book, authors, onSave, onCancel }) {
   const [values, setValues] = useState(() => toFormValues(book));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -48,6 +58,7 @@ function BookEditor({ book, onSave, onCancel }) {
       genre: values.genre,
       read: values.read,
       rating: values.read && values.rating !== '' ? Number(values.rating) : null,
+      tags: values.tags,
     };
 
     try {
@@ -74,7 +85,14 @@ function BookEditor({ book, onSave, onCancel }) {
 
       <label className="field">
         <span>Author</span>
-        <input name="author" value={values.author} onChange={handleChange} required />
+        <select name="author" value={values.author} onChange={handleChange} required>
+          <option value="">Choose an author…</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>
+              {author.name}
+            </option>
+          ))}
+        </select>
       </label>
 
       <div className="field-row">

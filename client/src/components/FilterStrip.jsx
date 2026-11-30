@@ -2,7 +2,7 @@ import { GENRES } from '../api/books.js';
 
 // Search, filter and sort controls. Every change goes up to App, which asks
 // the server for a new list with these values as query parameters.
-function FilterStrip({ filters, onChange, onReset }) {
+function FilterStrip({ filters, authors, onChange, onReset }) {
   const handle = (event) => onChange(event.target.name, event.target.value);
 
   return (
@@ -25,6 +25,18 @@ function FilterStrip({ filters, onChange, onReset }) {
           {GENRES.map((genre) => (
             <option key={genre} value={genre}>
               {genre}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span>Author</span>
+        <select name="author" value={filters.author} onChange={handle}>
+          <option value="">All authors</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>
+              {author.name}
             </option>
           ))}
         </select>
