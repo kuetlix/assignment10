@@ -3,6 +3,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { Author } from './models/Author.js';
 import { Book } from './models/Book.js';
+import { authorsRouter } from './routes/authors.js';
 import {
   getAllBooks,
   getBookById,
@@ -22,6 +23,8 @@ const app = express();
 
 app.use(cors({ origin: CLIENT_ORIGIN }));
 app.use(express.json());
+
+app.use('/api/authors', authorsRouter);
 
 // Compares two books for sorting. Unrated books always go last.
 function compareBooks(a, b, sort, order) {
