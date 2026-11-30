@@ -8,7 +8,7 @@ const EMPTY_FORM = {
   genre: 'fiction',
   read: false,
   rating: '',
-  tags: [],
+  tags: '',
 };
 
 function toFormValues(book) {
@@ -23,8 +23,8 @@ function toFormValues(book) {
     genre: book.genre,
     read: book.read,
     rating: book.rating === null ? '' : String(book.rating),
-    // Kept as they are, so a PUT does not reset them to []
-    tags: book.tags ?? [],
+    // Shown as one comma-separated text, e.g. "sci-fi, classic"
+    tags: (book.tags ?? []).join(', '),
   };
 }
 
@@ -58,7 +58,12 @@ function BookEditor({ book, authors, onSave, onCancel }) {
       genre: values.genre,
       read: values.read,
       rating: values.read && values.rating !== '' ? Number(values.rating) : null,
-      tags: values.tags,
+      // "Sci-Fi, classic," -> ["Sci-Fi", "classic"]; the server trims
+      // and lower-cases them and checks the length and the limit of 5
+      tags: values.tags
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter((tag) => tag !== ''),
     };
 
     try {
@@ -112,6 +117,16 @@ function BookEditor({ book, authors, onSave, onCancel }) {
           </select>
         </label>
       </div>
+
+      <label className="field">
+        <span>Tags (comma-separated, at most 5)</span>
+        <input
+          name="tags"
+          value={values.tags}
+          onChange={handleChange}
+          placeholder="sci-fi, classic"
+        />
+      </label>
 
       <div className="field-row">
         <label className="check">

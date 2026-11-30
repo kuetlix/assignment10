@@ -33,7 +33,18 @@ function ShelfRow({ book, onEdit, onPatch, onDelete }) {
 
   return (
     <tr className={busy ? 'is-busy' : undefined}>
-      <td className="cell-title">{book.title}</td>
+      <td className="cell-title">
+        {book.title}
+        {book.tags.length > 0 && (
+          <ul className="tag-list" aria-label="Tags">
+            {book.tags.map((tag) => (
+              <li key={tag} className="tag-chip">
+                #{tag}
+              </li>
+            ))}
+          </ul>
+        )}
+      </td>
       <td>{book.author?.name ?? 'Unknown author'}</td>
       <td>{book.year}</td>
       <td>

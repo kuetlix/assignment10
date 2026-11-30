@@ -437,3 +437,20 @@ tr.is-busy {
   margin: 4px 0 0;
   padding-left: 18px;
 }
+
+.tag-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.tag-chip {
+  font-size: 0.75rem;
+  font-weight: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+}
