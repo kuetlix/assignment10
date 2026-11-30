@@ -1,5 +1,6 @@
 import express from 'express';
 import { Book, GENRES } from '../models/Book.js';
+import { Author } from '../models/Author.js';
 import { handleDbError, isValidId, sendInvalidId } from '../errors.js';
 
 export const booksRouter = express.Router();
@@ -11,6 +12,33 @@ const DEFAULT_LIMIT = 10;
 
 // Same rules as the unique index: compare strings without case
 const CASE_INSENSITIVE = { locale: 'en', strength: 2 };
+
+// Fields a client may set. Anything else (id, _id, createdAt, ...) is ignored.
+const BOOK_FIELDS = ['title', 'author', 'year', 'genre', 'read', 'rating', 'tags'];
+
+// What PUT uses for an optional field that was left out of the body
+const PUT_DEFAULTS = { genre: 'other', read: false, rating: null, tags: [] };
+
+// Copies only the allowed fields that are present in the body
+function pickBookFields(body) {
+  const fields = {};
+  for (const key of BOOK_FIELDS) {
+    if (body && Object.hasOwn(body, key)) {
+      fields[key] = body[key];
+    }
+  }
+  return fields;
+}
+
+// MongoDB does not check that a reference points to a real document,
+// so the route checks it. Returns an error message, or null when fine.
+// A missing author is left to the schema's `required` rule.
+async function findAuthorProblem(author) {
+  if (author === undefined || author === null) return null;
+  if (!isValidId(author)) return 'author must be a valid author id';
+  const exists = await Author.exists({ _id: author });
+  return exists ? null : 'author does not exist';
+}
 
 // Escapes characters that have a meaning in a regular expression,
 // so a search for "c++" or "(" is taken literally.
@@ -138,6 +166,85 @@ booksRouter.get('/:id', async (req, res, next) => {
     const book = await Book.findById(req.params.id).populate('author', 'name');
     if (!book) return res.status(404).json({ error: 'Book not found' });
     res.json(book);
+  } catch (error) {
+    handleDbError(error, res, next);
+  }
+});
+
+// Create a book from a complete body.
+// A duplicate title + author is rejected by the unique index (409).
+booksRouter.post('/', async (req, res, next) => {
+  const fields = pickBookFields(req.body);
+  try {
+    const authorProblem = await findAuthorProblem(fields.author);
+    if (authorProblem) return res.status(400).json({ error: authorProblem });
+
+    const book = new Book(fields);
+    await book.save();
+    await book.populate('author', 'name');
+    res.status(201).location(`/api/books/${book.id}`).json(book);
+  } catch (error) {
+    handleDbError(error, res, next);
+  }
+});
+
+// Replace a book with a complete body: find -> change -> save().
+// Optional fields that were left out go back to their defaults, and a
+// missing required field (title, author, year) fails validation.
+booksRouter.put('/:id', async (req, res, next) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res);
+  const fields = pickBookFields(req.body);
+  try {
+    const book = await Book.findById(req.params.id);
+    if (!book) return res.status(404).json({ error: 'Book not found' });
+
+    const authorProblem = await findAuthorProblem(fields.author);
+    if (authorProblem) return res.status(400).json({ error: authorProblem });
+
+    book.set({
+      title: fields.title,
+      author: fields.author,
+      year: fields.year,
+      ...PUT_DEFAULTS,
+      ...fields,
+    });
+    await book.save(); // runs every validator on the whole book
+    await book.populate('author', 'name');
+    res.json(book);
+  } catch (error) {
+    handleDbError(error, res, next);
+  }
+});
+
+// Change only the fields that were sent: find -> change -> save().
+// save() validates the whole book, so the rating rule also works when
+// only `read` or only `rating` is sent.
+booksRouter.patch('/:id', async (req, res, next) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res);
+  const fields = pickBookFields(req.body);
+  try {
+    const book = await Book.findById(req.params.id);
+    if (!book) return res.status(404).json({ error: 'Book not found' });
+
+    const authorProblem = await findAuthorProblem(fields.author);
+    if (authorProblem) return res.status(400).json({ error: authorProblem });
+
+    book.set(fields);
+    await book.save();
+    await book.populate('author', 'name');
+    res.json(book);
+  } catch (error) {
+    handleDbError(error, res, next);
+  }
+});
+
+// Delete a book: 204 with no body, or 404 if it does not exist
+booksRouter.delete('/:id', async (req, res, next) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res);
+  try {
+    const deleted = await Book.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Book not found' });
+    res.status(204).end();
   } catch (error) {
     handleDbError(error, res, next);
   }
