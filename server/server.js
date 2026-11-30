@@ -6,7 +6,6 @@ import { Book } from './models/Book.js';
 import { authorsRouter } from './routes/authors.js';
 import { booksRouter } from './routes/books.js';
 import { statsRouter } from './routes/stats.js';
-import { getAllBooks } from './booksStore.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -31,7 +30,7 @@ app.use('/api/stats', statsRouter);
 // Test route: throws inside an async handler on purpose (documented in README).
 // Express 5 passes the rejected promise to the error-handling middleware below.
 app.get('/api/crash', async (req, res) => {
-  await getAllBooks();
+  await Book.exists({});
   throw new Error('Deliberate crash to test the error handler');
 });
 
