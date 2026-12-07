@@ -3,7 +3,9 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { Author } from './models/Author.js';
 import { Book, GENRES } from './models/Book.js';
-import { handleDbError, isValidId, sendInvalidId } from './errors.js';
+import { handleDbError, isValidId } from './errors.js';
+import { requestLogger } from './middleware/logger.js';
+import { validateId } from './middleware/validateId.js';
 
 // ---------------------------------------------------------------------------
 // Configuration (from server/.env, loaded with `node --env-file=.env`)
@@ -34,6 +36,12 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
 
 const app = express();
 
+// 1. Logger first, so every request is timed, even one that a later
+//    middleware answers (a CORS preflight, malformed JSON, a 401).
+app.use(requestLogger);
+
+// 2. CORS, so the preflight (OPTIONS) is answered before anything else
+//    could reject it.
 app.use(
   cors({
     origin: CLIENT_ORIGIN,
@@ -41,6 +49,7 @@ app.use(
     exposedHeaders: ['X-Total-Count', 'Location'],
   }),
 );
+// 3. Body parser
 app.use(express.json());
 
 // ---------------------------------------------------------------------------
@@ -207,8 +216,7 @@ app.get('/api/books', async (req, res, next) => {
 });
 
 // One book, with its author populated
-app.get('/api/books/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.get('/api/books/:id', validateId, async (req, res, next) => {
   try {
     const book = await Book.findById(req.params.id).populate('author', 'name');
     if (!book) return res.status(404).json({ error: 'Book not found' });
@@ -238,8 +246,7 @@ app.post('/api/books', async (req, res, next) => {
 // Replace a book with a complete body: find -> change -> save().
 // Optional fields that were left out go back to their defaults, and a
 // missing required field (title, author, year) fails validation.
-app.put('/api/books/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.put('/api/books/:id', validateId, async (req, res, next) => {
   const fields = pickFields(req.body, BOOK_FIELDS);
   try {
     const book = await Book.findById(req.params.id);
@@ -266,8 +273,7 @@ app.put('/api/books/:id', async (req, res, next) => {
 // Change only the fields that were sent: find -> change -> save().
 // save() validates the whole book, so the rating rule also works when
 // only `read` or only `rating` is sent.
-app.patch('/api/books/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.patch('/api/books/:id', validateId, async (req, res, next) => {
   const fields = pickFields(req.body, BOOK_FIELDS);
   try {
     const book = await Book.findById(req.params.id);
@@ -286,8 +292,7 @@ app.patch('/api/books/:id', async (req, res, next) => {
 });
 
 // Delete a book: 204 with no body, or 404 if it does not exist
-app.delete('/api/books/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.delete('/api/books/:id', validateId, async (req, res, next) => {
   try {
     const deleted = await Book.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Book not found' });
@@ -358,8 +363,7 @@ app.get('/api/authors', async (req, res, next) => {
 });
 
 // One author
-app.get('/api/authors/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.get('/api/authors/:id', validateId, async (req, res, next) => {
   try {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: 'Author not found' });
@@ -380,8 +384,7 @@ app.post('/api/authors', async (req, res, next) => {
 });
 
 // Change only the fields that were sent: find -> change -> save()
-app.patch('/api/authors/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.patch('/api/authors/:id', validateId, async (req, res, next) => {
   try {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: 'Author not found' });
@@ -396,8 +399,7 @@ app.patch('/api/authors/:id', async (req, res, next) => {
 
 // Delete an author who has no books.
 // MongoDB does not protect references, so the check is done here.
-app.delete('/api/authors/:id', async (req, res, next) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
+app.delete('/api/authors/:id', validateId, async (req, res, next) => {
   try {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: 'Author not found' });

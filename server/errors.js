@@ -8,12 +8,6 @@ export function isValidId(id) {
   return mongoose.isObjectIdOrHexString(id);
 }
 
-// Answers 400 for an id that is not a valid ObjectId.
-// A valid id that matches nothing is a 404 and is handled in the route.
-export function sendInvalidId(res, what = 'id') {
-  return res.status(400).json({ error: `Invalid ${what}` });
-}
-
 // Messages for the unique indexes, keyed by the first indexed field
 const DUPLICATE_MESSAGES = {
   name: 'An author with this name already exists',
