@@ -8,6 +8,7 @@ import { User } from './models/User.js';
 import { handleDbError, isValidId, sendUnauthorized } from './errors.js';
 import { requestLogger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
+import { requireAuth } from './middleware/auth.js';
 import { hashPassword, passwordProblem, verifyPassword } from './passwords.js';
 
 // ---------------------------------------------------------------------------
@@ -256,6 +257,24 @@ app.post('/api/auth/login', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+
+// ---------------------------------------------------------------------------
+// Everything below needs a valid token.
+// requireAuth is applied to whole path prefixes, not to single routes, so a
+// route added later under one of these prefixes is protected automatically.
+// The public auth routes above are registered before these lines.
+// ---------------------------------------------------------------------------
+
+app.use('/api/me', requireAuth);
+app.use('/api/books', requireAuth);
+app.use('/api/stats', requireAuth);
+app.use('/api/authors', requireAuth);
+
+// The user the token belongs to (loaded by requireAuth)
+app.get('/api/me', (req, res) => {
+  res.json(req.user);
 });
 
 // ---------------------------------------------------------------------------
