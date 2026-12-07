@@ -486,3 +486,49 @@ tr.is-busy {
 .login-switch {
   margin: 16px 0 0;
 }
+
+/* Signed-in user and log out button in the page header */
+.masthead-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.session-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.role-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  background: var(--bark);
+  color: #fff;
+}
+
+.role-admin {
+  background: var(--plum);
+}
+
+.author-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.author-edit {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.author-edit input[name='born'] {
+  width: 90px;
+}

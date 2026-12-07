@@ -8,7 +8,8 @@ import {
   replaceBook,
   updateBook,
 } from '../api/books.js';
-import { addAuthor, deleteAuthor, getAuthors } from '../api/authors.js';
+import { addAuthor, deleteAuthor, getAuthors, updateAuthor } from '../api/authors.js';
+import { useAuth } from '../AuthContext.jsx';
 import AuthorPanel from '../components/AuthorPanel.jsx';
 import ErrorDetails from '../components/ErrorDetails.jsx';
 import Pager from '../components/Pager.jsx';
@@ -32,6 +33,8 @@ const START_FILTERS = {
 };
 
 function BooksPage() {
+  const { user, logout } = useAuth();
+  const isAdmin = user.role === 'admin';
   const [filters, setFilters] = useState(START_FILTERS);
   const [books, setBooks] = useState([]);
   const [total, setTotal] = useState(0);
@@ -182,6 +185,14 @@ function BooksPage() {
     setAuthorsVersion((version) => version + 1);
   };
 
+  // Admin only on the server. The buttons are hidden for other users, but if
+  // the request is sent anyway the server's 403 message is shown.
+  const changeAuthor = async (id, changes) => {
+    await updateAuthor(id, changes);
+    setAuthorsVersion((version) => version + 1);
+    reloadList(); // book rows show the author's name
+  };
+
   const removeAuthor = async (id) => {
     await deleteAuthor(id);
     setAuthorsVersion((version) => version + 1);
@@ -210,9 +221,20 @@ function BooksPage() {
 
   return (
     <main className="page">
-      <header className="masthead">
-        <h1>Bark &amp; Bloom</h1>
-        <p>A small reading list, powered by our own REST API.</p>
+      <header className="masthead masthead-row">
+        <div>
+          <h1>Bark &amp; Bloom</h1>
+          <p>A small reading list, powered by our own REST API.</p>
+        </div>
+        <div className="session-box">
+          <span>
+            Signed in as <strong>{user.email}</strong>{' '}
+            <span className={`role-badge role-${user.role}`}>{user.role}</span>
+          </span>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => logout()}>
+            Log out
+          </button>
+        </div>
       </header>
 
       <div className="top-row">
@@ -226,7 +248,13 @@ function BooksPage() {
         <ShelfStats stats={stats} error={statsError} />
       </div>
 
-      <AuthorPanel authors={authors} onAdd={saveAuthor} onDelete={removeAuthor} />
+      <AuthorPanel
+        authors={authors}
+        canManage={isAdmin}
+        onAdd={saveAuthor}
+        onUpdate={changeAuthor}
+        onDelete={removeAuthor}
+      />
 
       {authorsError && (
         <p className="notice" role="alert">
