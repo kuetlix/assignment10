@@ -44,3 +44,18 @@ export async function requireAuth(req, res, next) {
     next(error);
   }
 }
+
+// requireRole('admin') returns a middleware that lets the request through
+// only when the logged-in user has one of the given roles.
+// It must run after requireAuth (it reads req.user). The user is known,
+// but not allowed: that is a 403, not a 401.
+export function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res
+        .status(403)
+        .json({ error: 'You do not have permission to do this' });
+    }
+    next();
+  };
+}

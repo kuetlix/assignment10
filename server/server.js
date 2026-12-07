@@ -8,7 +8,7 @@ import { User } from './models/User.js';
 import { handleDbError, isValidId, sendUnauthorized } from './errors.js';
 import { requestLogger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAuth, requireRole } from './middleware/auth.js';
 import { hashPassword, passwordProblem, verifyPassword } from './passwords.js';
 
 // ---------------------------------------------------------------------------
@@ -494,8 +494,8 @@ app.post('/api/authors', async (req, res, next) => {
   }
 });
 
-// Change only the fields that were sent: find -> change -> save()
-app.patch('/api/authors/:id', validateId, async (req, res, next) => {
+// Admin only. Change only the fields that were sent: find -> change -> save()
+app.patch('/api/authors/:id', requireRole('admin'), validateId, async (req, res, next) => {
   try {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: 'Author not found' });
@@ -508,9 +508,9 @@ app.patch('/api/authors/:id', validateId, async (req, res, next) => {
   }
 });
 
-// Delete an author who has no books.
+// Admin only. Delete an author who has no books.
 // MongoDB does not protect references, so the check is done here.
-app.delete('/api/authors/:id', validateId, async (req, res, next) => {
+app.delete('/api/authors/:id', requireRole('admin'), validateId, async (req, res, next) => {
   try {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: 'Author not found' });
