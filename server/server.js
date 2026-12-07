@@ -5,10 +5,32 @@ import { Author } from './models/Author.js';
 import { Book, GENRES } from './models/Book.js';
 import { handleDbError, isValidId, sendInvalidId } from './errors.js';
 
+// ---------------------------------------------------------------------------
+// Configuration (from server/.env, loaded with `node --env-file=.env`)
+// ---------------------------------------------------------------------------
+
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 const MONGODB_URI =
   process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/readinglist';
+
+// The secret that signs every token. There is deliberately no default:
+// a guessable secret would let anyone create their own valid tokens.
+const MIN_SECRET_LENGTH = 32;
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < MIN_SECRET_LENGTH) {
+  console.error(
+    `JWT_SECRET is missing or shorter than ${MIN_SECRET_LENGTH} characters.\n` +
+      'Generate one with:\n' +
+      `  node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"\n` +
+      'and put it in server/.env (see server/.env.example).',
+  );
+  process.exit(1);
+}
+
+// How long a token stays valid, in the format of jsonwebtoken's expiresIn
+// ("1h", "15m", "30s", ...). One hour unless the environment says otherwise.
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
 
 const app = express();
 
