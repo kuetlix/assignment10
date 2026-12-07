@@ -12,6 +12,7 @@ export function isValidId(id) {
 const DUPLICATE_MESSAGES = {
   name: 'An author with this name already exists',
   title: 'A book with this title by this author already exists',
+  email: 'An account with this email already exists',
 };
 
 // Readable names for the types a field can fail to be cast to

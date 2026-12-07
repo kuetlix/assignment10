@@ -7,6 +7,7 @@ import { User } from './models/User.js';
 import { handleDbError, isValidId } from './errors.js';
 import { requestLogger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
+import { hashPassword, passwordProblem } from './passwords.js';
 
 // ---------------------------------------------------------------------------
 // Configuration (from server/.env, loaded with `node --env-file=.env`)
@@ -181,6 +182,42 @@ function parseListQuery(query) {
     skip: (pageNumber - 1) * limitNumber,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Authentication (public routes: registered before any requireAuth)
+// ---------------------------------------------------------------------------
+
+// Checks that email and password exist and are strings.
+// Returns an error message, or null when both are fine.
+function credentialsProblem(body) {
+  const { email, password } = body ?? {};
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return 'email and password are required and must be strings';
+  }
+  return null;
+}
+
+// Create an account. Only email and password are read from the body:
+// a "role" (or anything else) is ignored, so registration always makes
+// a normal user. Administrators come only from `npm run seed-admin`.
+app.post('/api/auth/register', async (req, res, next) => {
+  const problem = credentialsProblem(req.body);
+  if (problem) return res.status(400).json({ error: problem });
+
+  const { email, password } = req.body;
+  const weakPassword = passwordProblem(password);
+  if (weakPassword) return res.status(400).json({ error: weakPassword });
+
+  try {
+    const passwordHash = await hashPassword(password);
+    // No "find, then insert": two requests at the same moment could both
+    // find nothing. The unique index decides, and a duplicate becomes 409.
+    const user = await User.create({ email, passwordHash });
+    res.status(201).location('/api/me').json(user);
+  } catch (error) {
+    handleDbError(error, res, next);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Books
