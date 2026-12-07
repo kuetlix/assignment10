@@ -1,13 +1,14 @@
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
 import { Author } from './models/Author.js';
 import { Book, GENRES } from './models/Book.js';
 import { User } from './models/User.js';
-import { handleDbError, isValidId } from './errors.js';
+import { handleDbError, isValidId, sendUnauthorized } from './errors.js';
 import { requestLogger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
-import { hashPassword, passwordProblem } from './passwords.js';
+import { hashPassword, passwordProblem, verifyPassword } from './passwords.js';
 
 // ---------------------------------------------------------------------------
 // Configuration (from server/.env, loaded with `node --env-file=.env`)
@@ -216,6 +217,44 @@ app.post('/api/auth/register', async (req, res, next) => {
     res.status(201).location('/api/me').json(user);
   } catch (error) {
     handleDbError(error, res, next);
+  }
+});
+
+
+// Signs a token for a user. The payload holds only what the server needs to
+// decide: who (sub) and the role. No email, no hash: a JWT is only signed,
+// not encrypted, so anyone holding it can read the payload.
+function issueToken(user) {
+  return jwt.sign({ role: user.role }, JWT_SECRET, {
+    subject: String(user._id),
+    algorithm: 'HS256',
+    expiresIn: JWT_EXPIRES_IN,
+  });
+}
+
+// The same answer for an unknown email and a wrong password
+const LOGIN_FAILED = 'Invalid email or password';
+
+// Check the credentials and issue a token.
+app.post('/api/auth/login', async (req, res, next) => {
+  const problem = credentialsProblem(req.body);
+  if (problem) return res.status(400).json({ error: problem });
+
+  const { password } = req.body;
+  // Emails are stored trimmed and in lower case, so compare the same way
+  const email = req.body.email.trim().toLowerCase();
+
+  try {
+    // The hash is excluded by default; this is the one query that asks for it
+    const user = await User.findOne({ email }).select('+passwordHash');
+
+    // bcrypt runs in both cases (see verifyPassword), so the timing is similar
+    const valid = await verifyPassword(password, user?.passwordHash);
+    if (!valid) return sendUnauthorized(res, LOGIN_FAILED);
+
+    res.json({ token: issueToken(user), user });
+  } catch (error) {
+    next(error);
   }
 });
 

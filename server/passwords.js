@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 
 // Work factor: every +1 doubles the time a hash takes.
@@ -27,4 +28,20 @@ export function passwordProblem(password) {
 // promise object itself (not the hash) would be stored.
 export function hashPassword(password) {
   return bcrypt.hash(password, BCRYPT_COST);
+}
+
+// A real bcrypt hash of a random string nobody knows, made once at start-up.
+// When the email is unknown, login still runs bcrypt.compare against this
+// hash, so an unknown email takes as long as a wrong password and the
+// response time does not reveal which emails have an account.
+const DUMMY_HASH = await bcrypt.hash(
+  crypto.randomBytes(32).toString('hex'),
+  BCRYPT_COST,
+);
+
+// true only when the password matches the stored hash.
+// With no hash (unknown email) the dummy is compared and the result is false.
+export async function verifyPassword(password, passwordHash) {
+  const matches = await bcrypt.compare(password, passwordHash ?? DUMMY_HASH);
+  return Boolean(passwordHash) && matches;
 }

@@ -8,6 +8,14 @@ export function isValidId(id) {
   return mongoose.isObjectIdOrHexString(id);
 }
 
+// Answers 401. Every authentication failure uses this, so the client
+// cannot tell the reasons apart. WWW-Authenticate tells the client which
+// scheme the API expects (RFC 9110: a 401 must carry this header).
+export function sendUnauthorized(res, message = 'Authentication required') {
+  res.set('WWW-Authenticate', 'Bearer');
+  return res.status(401).json({ error: message });
+}
+
 // Messages for the unique indexes, keyed by the first indexed field
 const DUPLICATE_MESSAGES = {
   name: 'An author with this name already exists',
