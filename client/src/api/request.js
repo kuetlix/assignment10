@@ -1,10 +1,27 @@
-// Shared request helper used by books.js and authors.js.
+// Shared request helper used by books.js, authors.js and auth.js.
 // It is the only place in the client that calls fetch.
 
 const API_URL = import.meta.env.VITE_API_URL;
 
 if (!API_URL) {
   console.error('VITE_API_URL is not set. Copy client/.env.example to client/.env.');
+}
+
+// The token of the current session, kept here so every request can send it.
+// AuthContext sets it (also before the first request after a page reload).
+let authToken = null;
+
+export function setAuthToken(token) {
+  authToken = token;
+}
+
+// Called when the API answers 401 to a request that carried a token:
+// the token has expired or is no longer accepted. AuthContext registers a
+// handler that logs out and sends the user to the login page.
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
 }
 
 // An error answered by the server: keeps the status code and,
@@ -29,7 +46,18 @@ export async function requestWithHeaders(path, { method = 'GET', body, signal } 
     options.body = JSON.stringify(body);
   }
 
+  // Remember whether this request carried a token: a 401 to a login attempt
+  // (no token) is a wrong password, not an expired session.
+  const sentToken = authToken !== null;
+  if (sentToken) {
+    options.headers.Authorization = `Bearer ${authToken}`;
+  }
+
   const response = await fetch(`${API_URL}${path}`, options);
+
+  if (response.status === 401 && sentToken && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
 
   // 204 No Content has no body to read.
   const data = response.status === 204 ? null : await response.json().catch(() => null);
