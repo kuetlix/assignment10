@@ -599,3 +599,74 @@ In the browser's Network tab (logged in as Alice) every API call appears twice: 
 - Response: `204 No Content` with `Access-Control-Allow-Origin: http://localhost:5173`, `Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE` and `Access-Control-Allow-Headers: authorization`. These three headers allowed the real request with the token to be sent.
 
 The same exchange is reproduced with curl in request 20 above. The server log shows it as `OPTIONS /api/books 204 0.2ms`, followed by `GET /api/books?... 200`.
+
+## Reasoning Questions
+
+### 1. Order
+
+**Experiment:** I made a copy of `server.js` in which the four `app.use(prefix, requireAuth)` lines were registered right after the logger, before `cors`, then opened the client while logged in. The page showed "Failed to fetch" in every panel, and the console showed, for each call: `Access to fetch at 'http://localhost:3000/api/stats' from origin 'http://localhost:5173' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: No 'Access-Control-Allow-Origin' header is present on the requested resource.` The first request that failed was the `OPTIONS` preflight, not the `GET`: the server log showed `OPTIONS /api/stats 401`. A browser never sends the `Authorization` header with a preflight, so `requireAuth` answered 401 before `cors` could add its headers, and the browser then refused to send the real request at all. With `cors` first, the preflight gets its 204 and the real request with the token follows.
+
+### 2. Hashing
+
+SHA-256 is designed to be fast: a graphics card computes billions of SHA-256 hashes per second, so a stolen database of SHA-256 password hashes can be guessed very quickly. bcrypt is designed to be slow on purpose, it has a cost factor that can be raised as computers get faster, and it adds a random salt to every hash, so identical passwords look different and precomputed tables are useless. **Experiment** (`bcrypt.hash` on my MacBook): cost 10 took **55 ms**, cost 12 took **213 ms**, cost 14 took **854 ms**: every +1 doubles the time, so 14 is 16 times slower than 10. For an attacker this means 16 times fewer guesses per second per machine; for my login route it means every login (and every failed one) costs the server that much CPU time, so a too high cost makes the server slow and easier to overload. Cost 12 (about 0.2 s) is a balance between the two.
+
+### 3. Tampering
+
+**Experiment:** I changed `"role":"user"` to `"role":"admin"` in the payload of Alice's token, kept the original signature and sent it to `GET /api/me` (curl request 11). The answer was `401 Authentication required`, because `jwt.verify` recomputes the HMAC-SHA256 signature over the header and the changed payload with the secret, and it no longer matches the signature in the token. `jwt.decode` on the same token returned `{ role: 'admin', iat: …, exp: …, sub: '6b16ecc95724a47ae821cc83' }` without any error: it only base64-decodes the payload and checks nothing. Anyone can write any payload, so trusting `jwt.decode` would make every user an admin in one edit; that is why my code only uses `jwt.verify`, with the algorithm pinned to HS256.
+
+### 4. Status codes
+
+- **401**: `GET /api/me` without a token (curl 10). The server does not know who is asking. 403 would be wrong because there is no user whose permissions could be checked, and 404 would be wrong because `/api/me` exists.
+- **403**: Bob deletes an author (curl 15). The server knows exactly who Bob is (his token is valid), so 401 would be wrong: logging in again would not help. 404 would be wrong because the author exists and everybody may see it in `GET /api/authors`; the only problem is Bob's role.
+- **404**: Alice asks for one of Bob's books (curl 13). 403 would be wrong because it would tell Alice that a book with this id exists; with 404 a foreign book and a missing book look the same, so ids cannot be probed. 401 would be wrong because Alice is logged in correctly.
+
+### 5. Login messages
+
+**Experiment:** I sent a wrong password for `alice@example.com` and a login for the unknown `nobody@example.com` five times each. Both always got `401`, the same `WWW-Authenticate: Bearer` header, the same body `{"error":"Invalid email or password"}` and even the same `Content-Length` and `ETag`. The times were also the same: 0.215–0.217 s for the wrong password and 0.214–0.218 s for the unknown email, because for an unknown email the server still runs `bcrypt.compare` against a dummy hash. What can still leak which emails exist is **registration**: `POST /api/auth/register` answers 409 "An account with this email already exists", so an attacker can test emails there; fixing it would need an email confirmation flow ("we sent you a mail") instead of an immediate answer. Rate limiting is also missing, so nothing stops someone from trying many emails.
+
+### 6. Logout
+
+**Experiment:** I logged in as Bob in the client, copied the token from localStorage, clicked "Log out" (localStorage was empty afterwards) and sent the old token with curl to `GET /api/me`. It still answered **200** with Bob's account. A JWT is stateless: the server does not remember which tokens it issued, it only checks the signature and `exp`, so "logout" in my client only deletes the client's copy. To really invalidate a token the server would need state, for example a deny list of token ids (`jti`) checked in `requireAuth` until they expire, or a `tokenVersion` stored on the user that is put into every token and increased on logout; short-lived access tokens with refresh tokens make the window smaller.
+
+### 7. Token storage
+
+My client keeps the token in `localStorage` (under `readinglist.session`, together with the user object). That is risky because of **XSS**: any JavaScript that runs on the page, for example through an injected script or a compromised npm package, can read `localStorage` and send the token away. React escapes all text I render (I never use `dangerouslySetInnerHTML`), which lowers the risk but does not remove it. In an `httpOnly` cookie JavaScript could not read the token at all, but the browser would send it automatically with every request to the API, which brings a new problem: **CSRF**, where another website makes the user's browser send requests with the cookie; it then needs `SameSite` cookies or CSRF tokens, and CORS with `credentials: true`.
+
+## Self-Study Notes
+
+### Why bcrypt only uses 72 bytes
+
+bcrypt is built on the Blowfish cipher, whose key setup accepts at most 72 bytes; the original algorithm simply ignores everything after byte 72. With the Node `bcrypt` package `bcrypt.compare('A'.repeat(72) + 'x', hash of 'A'.repeat(72))` is true, so two different passwords would match. The limit is in **bytes**, not characters: in UTF-8 "ş" is 2 bytes and "€" is 3, so I check `Buffer.byteLength(password, 'utf8') > 72` in `passwords.js` and answer 400 instead of silently cutting the password.
+
+### Removing the timing difference (dummy hash)
+
+If the login route returned immediately for an unknown email, it would answer in under 1 ms while a wrong password takes about 200 ms, and the timing would reveal which emails have accounts. `passwords.js` creates a real bcrypt hash of a random string once at start-up (`DUMMY_HASH`); `verifyPassword` compares against it when the user does not exist and then returns false anyway. My measurements in question 5 show the same times for both cases.
+
+### A strong random secret with `crypto`
+
+`crypto.randomBytes(48)` returns 48 bytes from the operating system's cryptographically secure random generator; `.toString('base64url')` turns them into 64 safe characters. For HS256 the secret should have at least 256 bits (32 bytes) of randomness; a word or a sentence chosen by a person can be guessed offline from any token, because a token contains everything needed to test a guessed secret. `server.js` refuses to start with fewer than 32 characters.
+
+### `jwt.verify` options and error classes
+
+`jwt.verify(token, secret, { algorithms: ['HS256'] })` returns the payload or throws. Pinning `algorithms` blocks tokens with `"alg": "none"` or another algorithm (I tested an `alg: none` token: 401). The errors are `JsonWebTokenError` (bad signature, malformed token, wrong algorithm), `TokenExpiredError` (`exp` in the past) and `NotBeforeError` (`nbf` in the future); the last two are subclasses of `JsonWebTokenError`, so `requireAuth` turns every `instanceof jwt.JsonWebTokenError` into a 401 and passes anything else to `next(err)`. `jwt.sign` takes `subject` (becomes `sub`), `expiresIn` and `algorithm`.
+
+### `WWW-Authenticate`
+
+RFC 9110 says a 401 response **must** contain a `WWW-Authenticate` header that tells the client which authentication scheme to use; `Bearer` (RFC 6750) means "send a token in the Authorization header". A 401 without it is technically incomplete, and a 403 should not have it, because authenticating again would not help. My `sendUnauthorized` helper in `errors.js` sets it on every 401, including the failed login.
+
+### Producing an expired token
+
+`expiresIn` accepts strings like `"5s"`, so I ran a second copy of the server with `JWT_EXPIRES_IN=5s`, logged in there and waited 6 seconds (curl 12). Another way is `jwt.sign({ role: 'user' }, secret, { subject: id, expiresIn: '1s' })` in a small Node script; `jwt.verify` also has a `clockTimestamp` option for tests.
+
+### Refresh tokens (explained only, not implemented)
+
+With refresh tokens the login returns two tokens: a short-lived **access token** (for example 15 minutes) that is sent with every API request, and a long-lived **refresh token** (days) that is only sent to one endpoint, such as `POST /api/auth/refresh`, to get a new access token. The server stores the refresh tokens (or their ids), so it can revoke them, which makes a real logout possible and limits the damage of a stolen access token to a few minutes. Refresh tokens are usually kept in an `httpOnly` cookie and replaced on every use (rotation), so a stolen one is detected when it is used twice.
+
+## Challenges I Faced
+
+- **`express.Router` was not allowed.** My Assignment 10 code had `routes/books.js`, `authors.js` and `stats.js` with `express.Router()`. My first commit moved all routes back into `server.js`, and the helpers into one `pickFields(body, allowed)`.
+- **The old unique index.** The database still had the Assignment 10 index on `title + author`, which would stop a second user from adding a book that the first one already has (409). `Book.init()` only creates indexes and never drops them, so I use `Book.syncIndexes()` at start-up; `db.books.getIndexes()` afterwards showed only `_id` and `owner + title + author`.
+- **The preflight and `requireAuth`.** In the experiment for question 1 nothing worked and the console only spoke about CORS, although the real reason was a 401. The server log (`OPTIONS /api/stats 401`) showed what happened.
+- **A 401 on the login page.** A wrong password also returns 401, so the request helper must not treat every 401 as an expired session. It only calls the unauthorized handler when the request actually carried a token.
+- **Stale token after re-seeding.** After `npm run seed` all user ids change. During my logout experiment the token stored in the browser belonged to a user that no longer existed, so it was refused with 401 and the experiment looked wrong at first; I had to log in again to get a fresh token before testing.
+- **`bcrypt` and npm install scripts.** npm warned that the install script of `bcrypt` was not run. bcrypt 6 ships prebuilt binaries for macOS, so it worked anyway (I checked with a hash and a compare); I did not need `bcryptjs`.
