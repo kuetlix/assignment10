@@ -16,6 +16,13 @@ const MAX_TAGS = 5;
 
 const bookSchema = new mongoose.Schema(
   {
+    owner: {
+      // The user this book belongs to. Always set by the server from the
+      // token (req.user), never taken from a request body.
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'owner is required'],
+    },
     title: {
       type: String,
       required: [true, 'title is required'],
@@ -95,12 +102,13 @@ const bookSchema = new mongoose.Schema(
   },
 );
 
-// No two books may share the same title and author.
-// The collation with strength 2 compares strings without case,
-// so "Dune" and "dune" by the same author count as duplicates.
+// The same user may not have two books with the same title and author,
+// but two different users may each have that book: the owner is part of
+// the unique index. The collation with strength 2 compares strings without
+// case, so "Dune" and "dune" by the same author count as duplicates.
 // A duplicate is rejected by MongoDB with error code 11000.
 bookSchema.index(
-  { title: 1, author: 1 },
+  { owner: 1, title: 1, author: 1 },
   { unique: true, collation: { locale: 'en', strength: 2 } },
 );
 

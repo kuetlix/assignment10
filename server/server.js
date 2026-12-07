@@ -330,7 +330,9 @@ app.post('/api/books', async (req, res, next) => {
     const authorProblem = await findAuthorProblem(fields.author);
     if (authorProblem) return res.status(400).json({ error: authorProblem });
 
-    const book = new Book(fields);
+    // The owner comes from the token. An "owner" in the body is not in
+    // BOOK_FIELDS, so it was already dropped by pickFields.
+    const book = new Book({ ...fields, owner: req.user._id });
     await book.save();
     await book.populate('author', 'name');
     res.status(201).location(`/api/books/${book.id}`).json(book);
@@ -549,9 +551,11 @@ async function start() {
     console.log('Connected to MongoDB');
 
     // Builds the indexes (the unique author name and the unique
-    // title + author of a book) before any request arrives
+    // owner + title + author of a book) before any request arrives.
+    // syncIndexes also drops the old title + author index of assignment 10,
+    // which would otherwise stop two users from owning the same book.
     await Author.init();
-    await Book.init();
+    await Book.syncIndexes();
     await User.init(); // the unique email index
   } catch (error) {
     console.error('Could not connect to MongoDB:', error.message);

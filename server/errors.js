@@ -19,7 +19,7 @@ export function sendUnauthorized(res, message = 'Authentication required') {
 // Messages for the unique indexes, keyed by the first indexed field
 const DUPLICATE_MESSAGES = {
   name: 'An author with this name already exists',
-  title: 'A book with this title by this author already exists',
+  owner: 'You already have a book with this title by this author',
   email: 'An account with this email already exists',
 };
 
