@@ -3,6 +3,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { Author } from './models/Author.js';
 import { Book, GENRES } from './models/Book.js';
+import { User } from './models/User.js';
 import { handleDbError, isValidId } from './errors.js';
 import { requestLogger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
@@ -456,6 +457,7 @@ async function start() {
     // title + author of a book) before any request arrives
     await Author.init();
     await Book.init();
+    await User.init(); // the unique email index
   } catch (error) {
     console.error('Could not connect to MongoDB:', error.message);
     console.error('Is the database running? Try `docker compose up -d`.');
