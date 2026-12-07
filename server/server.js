@@ -281,6 +281,13 @@ app.get('/api/me', (req, res) => {
 // Books
 // ---------------------------------------------------------------------------
 
+// Every query for one book includes the owner. A book of another user is
+// therefore simply "not found": the client gets the same 404 as for an id
+// that does not exist and cannot even learn that the book exists.
+function ownBook(req) {
+  return { _id: req.params.id, owner: req.user._id };
+}
+
 // List books with filters, search, sort and paging.
 // The body is the requested page; the X-Total-Count header holds how many
 // books match the same filter in total (before paging).
@@ -295,13 +302,15 @@ app.get('/api/books', async (req, res, next) => {
   try {
     // Both queries are sent at the same time instead of one after the other
     const [books, total] = await Promise.all([
-      Book.find(parsed.filter)
+      Book.find({ ...parsed.filter, owner: req.user._id })
         .sort(parsed.sortSpec)
         .collation(CASE_INSENSITIVE)
         .skip(parsed.skip)
         .limit(parsed.limit)
         .populate('author', 'name'),
-      Book.countDocuments(parsed.filter).collation(CASE_INSENSITIVE),
+      Book.countDocuments({ ...parsed.filter, owner: req.user._id }).collation(
+        CASE_INSENSITIVE,
+      ),
     ]);
 
     res.set('X-Total-Count', String(total));
@@ -314,7 +323,7 @@ app.get('/api/books', async (req, res, next) => {
 // One book, with its author populated
 app.get('/api/books/:id', validateId, async (req, res, next) => {
   try {
-    const book = await Book.findById(req.params.id).populate('author', 'name');
+    const book = await Book.findOne(ownBook(req)).populate('author', 'name');
     if (!book) return res.status(404).json({ error: 'Book not found' });
     res.json(book);
   } catch (error) {
@@ -347,7 +356,7 @@ app.post('/api/books', async (req, res, next) => {
 app.put('/api/books/:id', validateId, async (req, res, next) => {
   const fields = pickFields(req.body, BOOK_FIELDS);
   try {
-    const book = await Book.findById(req.params.id);
+    const book = await Book.findOne(ownBook(req));
     if (!book) return res.status(404).json({ error: 'Book not found' });
 
     const authorProblem = await findAuthorProblem(fields.author);
@@ -374,7 +383,7 @@ app.put('/api/books/:id', validateId, async (req, res, next) => {
 app.patch('/api/books/:id', validateId, async (req, res, next) => {
   const fields = pickFields(req.body, BOOK_FIELDS);
   try {
-    const book = await Book.findById(req.params.id);
+    const book = await Book.findOne(ownBook(req));
     if (!book) return res.status(404).json({ error: 'Book not found' });
 
     const authorProblem = await findAuthorProblem(fields.author);
@@ -392,7 +401,7 @@ app.patch('/api/books/:id', validateId, async (req, res, next) => {
 // Delete a book: 204 with no body, or 404 if it does not exist
 app.delete('/api/books/:id', validateId, async (req, res, next) => {
   try {
-    const deleted = await Book.findByIdAndDelete(req.params.id);
+    const deleted = await Book.findOneAndDelete(ownBook(req));
     if (!deleted) return res.status(404).json({ error: 'Book not found' });
     res.status(204).end();
   } catch (error) {
@@ -404,14 +413,17 @@ app.delete('/api/books/:id', validateId, async (req, res, next) => {
 // Statistics
 // ---------------------------------------------------------------------------
 
-// Statistics, computed by MongoDB on every request (never stored).
+// Statistics of the caller's own books, computed by MongoDB on every request.
+// aggregate() does not cast like find() does, so the owner is matched with
+// req.user._id, which is already an ObjectId.
 // The aggregation pipeline does the counting inside the database, so the
 // server does not have to load every book into JavaScript.
 app.get('/api/stats', async (req, res, next) => {
   try {
     const [totals, genres] = await Promise.all([
-      // One group for the whole collection
+      // One group for all of the caller's books
       Book.aggregate([
+        { $match: { owner: req.user._id } },
         {
           $group: {
             _id: null,
@@ -424,6 +436,7 @@ app.get('/api/stats', async (req, res, next) => {
       ]),
       // One group per genre: only genres that have books appear
       Book.aggregate([
+        { $match: { owner: req.user._id } },
         { $group: { _id: '$genre', count: { $sum: 1 } } },
         { $sort: { _id: 1 } },
       ]),
@@ -502,6 +515,7 @@ app.delete('/api/authors/:id', validateId, async (req, res, next) => {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: 'Author not found' });
 
+    // Books of ANY user count here: an author is shared by everybody
     const hasBooks = await Book.exists({ author: author._id });
     if (hasBooks) {
       return res
